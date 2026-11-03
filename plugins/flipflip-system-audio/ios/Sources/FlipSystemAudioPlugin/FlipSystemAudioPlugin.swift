@@ -28,7 +28,7 @@ public class FlipSystemAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     CAPPluginMethod(name: "startBroadcast", returnType: CAPPluginReturnPromise),
   ]
 
-  private let appGroupId = "group.com.flipflip.app"
+  private let appGroupId = "group.com.flipflipplus.app"
   private let meterFileName = "flipflip_meter.json"
   private let stateFileName = "flipflip_state.json"
   private let pollInterval = 0.033 // ~30Hz
@@ -129,7 +129,7 @@ public class FlipSystemAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     let picker = RPSystemBroadcastPickerView(
       frame: CGRect(x: 0, y: 0, width: 44, height: 44)
     )
-    picker.preferredExtension = "com.flipflip.app.BroadcastExtension"
+    picker.preferredExtension = "com.flipflipplus.app.BroadcastExtension"
     picker.showsMicrophoneButton = false
     // A non-zero frame keeps the view tappable on iPad (where a zero-size
     // target is invisible).

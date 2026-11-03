@@ -129,13 +129,6 @@ video::cue {
   margin-bottom: 10px;
 }
 
-.react-draggable {
-  z-index: 2;
-}
-
-.react-draggable-dragging {
-  z-index:1;
-}
 @keyframes hapticPulse {
   0% { transform: scale(1); opacity: 0.5; }
   50% { transform: scale(1.3); opacity: 1; }

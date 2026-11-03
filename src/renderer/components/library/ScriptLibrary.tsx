@@ -58,6 +58,7 @@ import ScriptSourceList from "./ScriptSourceList";
 import Scene from "../../data/Scene";
 import { pickDirectory, pickFiles } from "../../services/filepicker";
 import { syncPathExists } from "../../services/local-paths";
+import { getFilesystem } from "../../services/filesystem";
 
 const drawerWidth = 240;
 
@@ -770,7 +771,7 @@ class ScriptLibrary extends React.Component {
     }
   }
 
-  addScriptSources(newSources: Array<string>) {
+  async addScriptSources(newSources: Array<string>) {
     const originalSources = Array.from(this.props.library);
     // dedup
     let sourceURLs = originalSources.map((s) => s.url);
@@ -782,7 +783,19 @@ class ScriptLibrary extends React.Component {
     });
 
     for (let url of newSources) {
-      if (syncPathExists(url)) {
+      // `syncPathExists` is a synchronous in-memory index built at startup and
+      // can false-negative for freshly imported files (or when the index build
+      // failed). Fall back to an async existence check and, finally, accept
+      // app-sandbox `imported/` paths (where the picker stores imports).
+      let exists = syncPathExists(url);
+      if (!exists && !/^(https?:\/\/|file:\/\/)/i.test(url)) {
+        try {
+          exists = await getFilesystem().fileExists(url);
+        } catch (e) {
+          exists = url.startsWith("imported/");
+        }
+      }
+      if (exists) {
         const newText = new CaptionScript({
           url: url,
           id: id,

@@ -8,6 +8,7 @@ import {
 import {SL, WC} from "../../data/const";
 import {getRandomListItem, urlToPath} from "../../data/utils";
 import { isCapacitor } from "../../services/platform";
+import {vrState} from "../../services/vr";
 import {preventSleep, allowSleep} from "../../services/sleep";
 import {clearAppCache} from "../../services/cache";
 import {isFullscreen, exitFullscreen} from "../../services/window";
@@ -97,6 +98,8 @@ export default class Player extends React.Component {
     persistText: false,
     scriptPlaylists: null as {scripts: CaptionScript[], shuffle: boolean, repeat: string}[],
     hideCursor: false,
+    // Transient, per-scene VR (side-by-side) mode. Never persisted.
+    vrMode: false,
   };
 
   readonly idleTimerRef: React.RefObject<HTMLDivElement> = React.createRef();
@@ -386,6 +389,8 @@ export default class Player extends React.Component {
             tutorial={this.props.tutorial}
             persistAudio={this.state.persistAudio}
             persistText={this.state.persistText}
+            vrMode={this.state.vrMode}
+            onToggleVR={this.toggleVr.bind(this)}
             hapticDevices={this.state.hapticDevices}
             hapticActive={this.state.hapticActive}
             goBack={this.goBack.bind(this)}
@@ -413,9 +418,28 @@ export default class Player extends React.Component {
 
         <div style={playerStyle}>
           {this.props.config.generalSettings.watermark && (
-            <div style={watermarkStyle}>
-              {watermarkText}
-            </div>
+            this.state.vrMode ? (
+              <div style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                zIndex: 11,
+                pointerEvents: 'none',
+              }}>
+                {[0, 1].map((i) => (
+                  <div key={i} style={{position: 'relative', width: '50%', height: '100%'}}>
+                    <div style={watermarkStyle}>{watermarkText}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={watermarkStyle}>
+                {watermarkText}
+              </div>
+            )
           )}
           {this.props.scene.audioScene && (
             <ImageView
@@ -584,6 +608,7 @@ export default class Player extends React.Component {
             scene={this.props.scene}
             timeToNextFrame={this.state.timeToNextFrame}
             persist={this.state.persistText}
+            mirror={this.state.vrMode}
             getTags={this.props.getTags.bind(this)}
             goBack={this.props.goBack.bind(this)}
             orderScriptTags={this.orderScriptTags.bind(this)}
@@ -629,6 +654,10 @@ export default class Player extends React.Component {
       };
     }
     if (props.scene.id !== this.props.scene.id) {
+      if (this.state.vrMode) {
+        this.setState({vrMode: false});
+        vrState.setEnabled(false);
+      }
       if (this.props.allTags) {
         this.setState({startTime: new Date()});
       } else {
@@ -737,6 +766,7 @@ export default class Player extends React.Component {
   componentWillUnmount() {
     clearInterval(this._interval);
     this._interval = null;
+    vrState.setEnabled(false);
     if (isFullscreen()) {
       try { exitFullscreen(); } catch(e) {}
     }
@@ -800,6 +830,7 @@ export default class Player extends React.Component {
       this.state.isMainLoaded !== state.isMainLoaded ||
       this.state.areOverlaysLoaded !== state.areOverlaysLoaded ||
       this.state.hideCursor !== state.hideCursor ||
+      this.state.vrMode !== state.vrMode ||
       this.state.isEmpty !== state.isEmpty ||
       this.state.isPlaying !== state.isPlaying ||
       this.state.total !== state.total ||
@@ -865,6 +896,12 @@ export default class Player extends React.Component {
   setTimeToNextFrame(ttnf: number) {
     this._toggleStrobe = !this._toggleStrobe;
     this.setState({timeToNextFrame: ttnf});
+  }
+
+  toggleVr() {
+    const vrMode = !this.state.vrMode;
+    this.setState({vrMode: vrMode});
+    vrState.setEnabled(vrMode);
   }
 
   setMainVideo(video: HTMLVideoElement) {

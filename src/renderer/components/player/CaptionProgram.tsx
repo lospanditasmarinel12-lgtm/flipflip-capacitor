@@ -4,6 +4,7 @@ import SoundBase from "react-sound";
 const Sound = SoundBase as any;
 
 import {syncPathExists} from "../../services/local-paths";
+import {getFilesystem} from "../../services/filesystem";
 
 import captionProgramDefaults, {
   CancelablePromise,
@@ -19,6 +20,9 @@ import ChildCallbackHack from "./ChildCallbackHack";
 import Audio from "../../data/Audio";
 import CaptionScript from "../../data/CaptionScript";
 import {CircularProgress} from "@mui/material";
+import {isCapacitor} from "../../services/platform";
+import {vrState} from "../../services/vr";
+import {subscribeCaptionViewport} from "../../services/caption-viewport";
 
 const splitFirstWord = function (s: string) {
   const firstSpaceIndex = s.indexOf(" ");
@@ -41,6 +45,7 @@ const getRest = function (s: string) {
 
 export default class CaptionProgram extends React.Component {
   readonly el = React.createRef<HTMLDivElement>();
+  readonly _mirrorRef = React.createRef<HTMLDivElement>();
 
   readonly props: {
     captionScript: CaptionScript,
@@ -50,6 +55,7 @@ export default class CaptionProgram extends React.Component {
     repeat: string,
     scale: number,
     singleTrack: boolean,
+    mirror?: boolean,
     timeToNextFrame: number,
     getTags(source: string, clipID?: string): Array<Tag>,
     goBack(): void,
@@ -73,42 +79,126 @@ export default class CaptionProgram extends React.Component {
 
   _runningPromise: CancelablePromise = null;
   _timeout: any = null;
+  // Last command kind that produced visible text, used to re-layout on viewport
+  // / orientation / VR changes (see _smartLayout/_relayout).
+  _lastKind: string = null;
+  _viewportUnsub: () => void = null;
+  _vrUnsub: () => void = null;
+  _relayoutRAF = 0;
 
   render() {
-    const countXPos = this.state.countX * this.props.scale;
-    const countYPos = this.state.countY * this.props.scale;
+    // Count progress ring: on mobile, express offsets in clamped px relative to
+    // the caption band so the ring can't be pushed off-screen; desktop keeps the
+    // original vmin behaviour.
+    const smartCount = isCapacitor();
+    const countBasis = smartCount
+      ? Math.min(window.innerWidth / (this.props.mirror ? 2 : 1), window.innerHeight)
+      : Math.min(window.innerWidth, window.innerHeight);
+    const countUnit = smartCount ? 'px' : 'vmin';
+    const toCountUnit = (v: number) => {
+      if (!smartCount) return v;
+      const px = (v / 100) * countBasis;
+      const lim = countBasis * 0.4;
+      return Math.max(-lim, Math.min(lim, px));
+    };
+    const countXPos = toCountUnit(this.state.countX * this.props.scale);
+    const countYPos = toCountUnit(this.state.countY * this.props.scale);
+    const ringSize = smartCount
+      ? Math.min(this.state.countProgressScale * this.props.scale, countBasis * 0.8)
+      : this.state.countProgressScale * this.props.scale;
     let countXStyle = {}
     let countYStyle = {}
     if (this.state.showCountProgress) {
       if (countXPos > 0) {
         countXStyle = {
-          marginLeft: (countXPos) + 'vmin',
+          marginLeft: (countXPos) + countUnit,
           marginRight: 'unset',
         }
       } else {
         countXStyle = {
           marginLeft: 'unset',
-          marginRight: (countXPos * -1) + 'vmin',
+          marginRight: (countXPos * -1) + countUnit,
         }
       }
       if (countYPos > 0) {
         countYStyle = {
-          marginBottom: (countYPos) + 'vmin',
+          marginBottom: (countYPos) + countUnit,
           marginTop: 'unset',
         }
       } else {
         countYStyle = {
           marginBottom: 'unset',
-          marginTop: (countYPos * -1) + 'vmin',
+          marginTop: (countYPos * -1) + countUnit,
         }
       }
     }
+    const mirror = !!this.props.mirror;
+    const countProgressEl = this.state.countProgress ? (
+      <div style={{
+        zIndex: 6,
+        pointerEvents: 'none',
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        width: '100%',
+        height: '100%',
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        overflow: 'hidden',
+        opacity: this.props.captionScript.opacity / 100,
+      }}>
+        {this.state.countChild == 0 && (
+          <CircularProgress
+            style={{
+              ...countXStyle,
+              ...countYStyle,
+              color: this.state.countColor,
+            }}
+            size={ringSize}
+            value={Math.round((this.state.countCurrent / this.state.countTotal) * 100)}
+            variant="determinate"/>
+        )}
+        {this.state.countChild == 1 && (
+          <CircularProgress
+            style={{
+              ...countXStyle,
+              ...countYStyle,
+              color: this.state.countColor,
+            }}
+            size={ringSize}
+            value={Math.round((this.state.countCurrent / this.state.countTotal) * 100)}
+            variant="determinate"/>
+        )}
+      </div>
+    ) : null;
+
+    // In VR the caption layer is rendered once per eye (shared-target mirror):
+    // the primary element is driven imperatively as usual and `_syncMirrors`
+    // copies its visual state into the second eye's element. Audio and timers
+    // remain a single instance.
+    const band = (ref: React.RefObject<HTMLDivElement>, key: string) => (
+      <div key={key} style={{
+        position: 'relative',
+        width: mirror ? '50%' : '100%',
+        height: '100%',
+        overflow: 'hidden',
+        display: 'table',
+      }}>
+        <div ref={ref}/>
+        {countProgressEl}
+      </div>
+    );
+
     return (
       <React.Fragment>
         <div style={{
           zIndex: 6,
           pointerEvents: 'none',
-          display: 'table',
+          display: 'flex',
+          flexDirection: 'row',
           width: '100%',
           height: '100%',
           position: 'absolute',
@@ -117,9 +207,17 @@ export default class CaptionProgram extends React.Component {
           bottom: 0,
           left: 0,
           overflow: 'hidden',
+          boxSizing: 'border-box',
+          // Keep captions inside the device safe area (notch / home indicator)
+          // so the desktop-oriented vmin offsets don't push them off-screen.
+          paddingTop: 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))',
+          paddingBottom: 'var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))',
+          paddingLeft: 'var(--safe-area-inset-left, env(safe-area-inset-left, 0px))',
+          paddingRight: 'var(--safe-area-inset-right, env(safe-area-inset-right, 0px))',
           opacity: this.props.captionScript.opacity / 100,
         }}>
-          <div ref={this.el}/>
+          {band(this.el, 'primary')}
+          {mirror && band(this._mirrorRef, 'mirror')}
         </div>
         {this.state.audios.map((a) => {
             return <Sound
@@ -138,47 +236,6 @@ export default class CaptionProgram extends React.Component {
             />
           }
         )}
-        {this.state.countProgress && (
-          <div style={{
-            zIndex: 6,
-            pointerEvents: 'none',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            width: '100%',
-            height: '100%',
-            position: 'absolute',
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            overflow: 'hidden',
-            opacity: this.props.captionScript.opacity / 100,
-          }}>
-            {this.state.countChild == 0 && (
-              <CircularProgress
-                style={{
-                  ...countXStyle,
-                  ...countYStyle,
-                  color: this.state.countColor,
-                }}
-                size={this.state.countProgressScale * this.props.scale}
-                value={Math.round((this.state.countCurrent / this.state.countTotal) * 100)}
-                variant="determinate"/>
-            )}
-            {this.state.countChild == 1 && (
-              <CircularProgress
-                style={{
-                  ...countXStyle,
-                  ...countYStyle,
-                  color: this.state.countColor,
-                }}
-                size={this.state.countProgressScale * this.props.scale}
-                value={Math.round((this.state.countCurrent / this.state.countTotal) * 100)}
-                variant="determinate"/>
-            )}
-          </div>
-        )}
       </React.Fragment>
     );
   }
@@ -190,6 +247,15 @@ export default class CaptionProgram extends React.Component {
         this.setState({programCounter: args[0]});
       }
     }
+    // Mobile captions are laid out imperatively, so re-measure/re-clamp whenever
+    // the viewport changes (rotation, keyboard, VR) rather than on a fixed vmin.
+    if (isCapacitor()) {
+      this._viewportUnsub = subscribeCaptionViewport(() => this._relayout());
+      this._vrUnsub = vrState.subscribe(() => this._relayout());
+      try {
+        (document as any).fonts?.ready?.then(() => this._relayout());
+      } catch (e) { /* no-op */ }
+    }
   }
 
   componentWillUnmount() {
@@ -198,6 +264,9 @@ export default class CaptionProgram extends React.Component {
     if (this.props.jumpToHack) {
       this.props.jumpToHack.listener = null;
     }
+    if (this._viewportUnsub) { this._viewportUnsub(); this._viewportUnsub = null; }
+    if (this._vrUnsub) { this._vrUnsub(); this._vrUnsub = null; }
+    cancelAnimationFrame(this._relayoutRAF);
   }
 
   shouldComponentUpdate(props: any, state: any): boolean {
@@ -208,11 +277,19 @@ export default class CaptionProgram extends React.Component {
         state.countCurrent !== this.state.countCurrent ||
         state.countTotal !== this.state.countTotal ||
         state.countColor !== this.state.countColor ||
+        state.program !== this.state.program ||
+        state.programCounter !== this.state.programCounter ||
+        state.timestamps !== this.state.timestamps ||
+        state.timestampCounter !== this.state.timestampCounter ||
         state.audios !== this.state.audios;
   }
 
   _sceneCommand: Function = null;
   componentDidUpdate(props: any, state: any) {
+    if (this.props.mirror !== props.mirror) {
+      // VR toggled: bands change between 100% and 50% width — re-measure.
+      this._relayout();
+    }
     if (this.props.currentImage !== props.currentImage && this._sceneCommand != null) {
       const command = this._sceneCommand;
       this._sceneCommand = null;
@@ -245,8 +322,9 @@ export default class CaptionProgram extends React.Component {
     captionProgramDefaults.audios = new Array<{alias: string, file: string, playing: boolean, volume: number}>();
     captionProgramDefaults.timestampFn = new Map<number, Array<Function>>();
     this.setState({countProgress: false});
-    if (this.el) {
+    if (this.el && this.el.current) {
       this.el.current.style.opacity = '0';
+      this._syncMirrors();
     }
     if (this._runningPromise) {
       this._runningPromise.cancel();
@@ -271,7 +349,7 @@ export default class CaptionProgram extends React.Component {
     this._runningPromise = new CancelablePromise((resolve, reject) => {
       if (this.props.captionScript.script != null) {
         resolve({data: [this.props.captionScript.script], helpers: null});
-      } else {
+      } else if (url != null && /^https?:\/\//i.test(url)) {
         wretch(url)
           .get()
           .error(503, error => {
@@ -279,6 +357,22 @@ export default class CaptionProgram extends React.Component {
           })
           .text(data => {
             resolve({data: [data], helpers: null});
+          })
+          .catch((e) => {
+            reject(e);
+          });
+      } else if (!url) {
+        reject(new Error("Cannot load caption script: no script source provided"));
+      } else {
+        // Local / sandbox-relative path (e.g. `imported/script.txt`). On
+        // Capacitor the WebView cannot fetch these from the document origin, so
+        // read them through the Filesystem abstraction (Directory.Data).
+        getFilesystem().readFileText(url)
+          .then((data: string) => {
+            resolve({data: [data], helpers: null});
+          })
+          .catch((e) => {
+            reject(e);
           });
       }
     });
@@ -716,34 +810,32 @@ export default class CaptionProgram extends React.Component {
       }
 
       if (error == null && (containsAction || containsTimestampAction)) {
+        const sortedTimestamps = Array.from(newTimestamps.keys()).sort((a, b) => {
+          if (a > b) {
+            return 1;
+          } else if (a < b) {
+            return -1;
+          } else {
+            return 0;
+          }
+        });
+        // React 18 (createRoot) batches setState outside React event handlers,
+        // so the loop must be started from the setState callback rather than the
+        // same tick — otherwise captionLoop()/timestampLoop() read the previous,
+        // still-empty program/timestamps and never run.
         if (newTimestamps.size > 0 && containsAction && containsTimestampAction) {
-          this.setState({program: newProgram, timestampFn: newTimestamps, timestamps: Array.from(newTimestamps.keys()).sort((a, b) => {
-              if (a > b) {
-                return 1;
-              } else if (a < b) {
-                return -1;
-              } else {
-                return 0;
-              }
-            })});
-          this._timeStarted = new Date();
-          this.timestampLoop();
-          this.captionLoop();
+          this.setState({program: newProgram, timestampFn: newTimestamps, timestamps: sortedTimestamps}, () => {
+            this._timeStarted = new Date();
+            this.timestampLoop();
+            this.captionLoop();
+          });
         } else if (newTimestamps.size > 0 && containsTimestampAction) {
-          this.setState({timestampFn: newTimestamps, timestamps: Array.from(newTimestamps.keys()).sort((a, b) => {
-              if (a > b) {
-                return 1;
-              } else if (a < b) {
-                return -1;
-              } else {
-                return 0;
-              }
-            })});
-          this._timeStarted = new Date();
-          this.timestampLoop();
+          this.setState({timestampFn: newTimestamps, timestamps: sortedTimestamps}, () => {
+            this._timeStarted = new Date();
+            this.timestampLoop();
+          });
         } else if (containsAction) {
-          this.setState({program: newProgram});
-          this.captionLoop();
+          this.setState({program: newProgram}, () => this.captionLoop());
         }
       } else if (this.props.onError) {
         if (this.props.onError) {
@@ -751,6 +843,12 @@ export default class CaptionProgram extends React.Component {
         } else {
           console.error(error);
         }
+      }
+    }).catch((e) => {
+      const message = e && e.message ? e.message : ("Unable to load caption script: " + url);
+      console.error("[CaptionProgram] failed to load script:", message);
+      if (this.props.onError) {
+        this.props.onError(message);
       }
     })
   }
@@ -858,8 +956,7 @@ export default class CaptionProgram extends React.Component {
         this.setState({
           programCounter: newCounter,
           countChild: this.state.countChild == 0 ? 1 : 0
-        });
-        this.captionLoop();
+        }, () => this.captionLoop());
       });
     }
   }
@@ -889,15 +986,162 @@ export default class CaptionProgram extends React.Component {
     }
   }
 
-  showText(value: string, ms: number, opacity: number) {
+  showText(value: string, ms: number, opacity: number, kind: string = null) {
     return (nextCommand: Function) => {
-      this.el.current.style.opacity = (opacity / 100).toString();
+      if (kind) this._lastKind = kind;
       this.el.current.innerHTML = htmlEntities(value);
+      // Mobile: measure the text and lay it out band-relative (font size,
+      // shrink-to-fit, clamped position) BEFORE it becomes visible.
+      if (isCapacitor() && this._lastKind) {
+        this._smartLayout(this._lastKind);
+      }
+      this.el.current.style.opacity = (opacity / 100).toString();
+      this._syncMirrors();
       const wait = this.wait(ms);
       wait(() => {
         this.el.current.style.opacity = '0';
+        this._syncMirrors();
         nextCommand();
       });
+    }
+  }
+
+  /**
+   * Mobile-only caption layout. Sizes the text relative to the caption's own
+   * band (so portrait / landscape / VR are consistent), shrinks it to fit, and
+   * clamps the documented script offsets so the text can never leave the band.
+   * Desktop keeps the legacy vmin/padding path set by the command blocks.
+   */
+  _smartLayout(kind: string) {
+    const el = this.el.current;
+    const band = el ? (el.parentElement as HTMLElement | null) : null;
+    if (!el || !band) return;
+    const bw = band.clientWidth;
+    const bh = band.clientHeight;
+    if (!bw || !bh) return;
+
+    const scale = this.props.scale ? this.props.scale : 1;
+    const minDim = Math.min(bw, bh);
+    const margin = Math.max(4, Math.round(minDim * 0.04));
+    const maxW = Math.max(1, bw - 2 * margin);
+    const maxH = Math.max(1, bh - 2 * margin);
+
+    let cfg: any;
+    let offX = 0;
+    let offY = 0;
+    switch (kind) {
+      case "cap":
+        cfg = this.props.captionScript.caption;
+        offX = this.state.captionX;
+        offY = 14 + this.state.captionY;
+        break;
+      case "bigcap":
+        cfg = this.props.captionScript.captionBig;
+        offX = this.state.bigCaptionX;
+        offY = this.state.bigCaptionY;
+        break;
+      case "blink":
+        cfg = this.props.captionScript.blink;
+        offX = this.state.blinkX;
+        offY = this.state.blinkY;
+        break;
+      default:
+        cfg = this.props.captionScript.count;
+        offX = this.state.countX;
+        offY = this.state.countY;
+        break;
+    }
+
+    // Layout box: size to content, wrap, centered text.
+    el.style.display = 'block';
+    el.style.position = 'absolute';
+    el.style.textAlign = 'center';
+    el.style.verticalAlign = 'middle';
+    el.style.whiteSpace = 'pre-wrap';
+    el.style.overflowWrap = 'break-word';
+    (el.style as any).wordBreak = 'break-word';
+    el.style.boxSizing = 'border-box';
+    el.style.maxWidth = maxW + 'px';
+    el.style.padding = '0';
+    el.style.transform = 'none';
+
+    // Band-relative font size + shrink-to-fit (10px floor).
+    const baseFontPx = (cfg.fontSize / 100) * minDim * scale;
+    let fontPx = baseFontPx;
+    el.style.fontSize = fontPx + 'px';
+    let guard = 0;
+    while (guard++ < 40 && fontPx > 10 && (el.offsetHeight > maxH || el.offsetWidth > maxW)) {
+      fontPx = fontPx * 0.92;
+      el.style.fontSize = fontPx + 'px';
+    }
+    if (cfg.border) {
+      const stroke = Math.max(1, (cfg.borderpx as number) * scale * (baseFontPx > 0 ? fontPx / baseFontPx : 1) * 0.5);
+      el.style.webkitTextStroke = stroke.toFixed(2) + 'px ' + cfg.borderColor;
+    } else {
+      el.style.webkitTextStroke = 'unset';
+    }
+
+    const textW = Math.min(el.offsetWidth, maxW);
+    const textH = Math.min(el.offsetHeight, maxH);
+
+    // Convert documented offsets to px relative to the band's min dimension.
+    const desiredX = (offX * scale / 100) * minDim; // +X = right
+    const desiredY = (offY * scale / 100) * minDim; // +Y = up
+    const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+    let left: number;
+    let top: number;
+    if (kind === "cap") {
+      // Bottom-anchored: positive Y lifts the text toward the top.
+      const maxBottom = Math.max(margin, bh - textH - margin);
+      const bottom = clamp(desiredY, margin, maxBottom);
+      top = bh - bottom - textH;
+      left = bw / 2 - textW / 2 + desiredX;
+    } else {
+      const cx = bw / 2 + desiredX;
+      const cy = bh / 2 - desiredY;
+      left = cx - textW / 2;
+      top = cy - textH / 2;
+    }
+    left = clamp(left, margin, Math.max(margin, bw - textW - margin));
+    top = clamp(top, margin, Math.max(margin, bh - textH - margin));
+
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+
+    this._syncMirrors();
+  }
+
+  /** Re-run the last caption's layout after a viewport/orientation/VR change. */
+  _relayout() {
+    if (!isCapacitor() || !this._lastKind || !this.el.current) return;
+    const kind = this._lastKind;
+    // Wait one frame so the browser has reflowed to the new orientation/size
+    // before we measure the band.
+    cancelAnimationFrame(this._relayoutRAF);
+    this._relayoutRAF = requestAnimationFrame(() => this._smartLayout(kind));
+  }
+
+
+  /**
+   * Copies the primary caption element's visual state (content + inline styles)
+   * into the second-eye mirror element. Used for VR side-by-side so both eyes
+   * show identical captions without a second timer/audio pipeline.
+   */
+  _syncMirrors() {
+    if (!this.props.mirror) return;
+    const src = this.el.current;
+    const dst = this._mirrorRef.current;
+    if (!src || !dst) return;
+    dst.innerHTML = src.innerHTML;
+    const props = ["color", "fontSize", "fontFamily", "display", "textAlign", "verticalAlign",
+      "paddingBottom", "paddingTop", "paddingLeft", "paddingRight", "webkitTextStroke",
+      "transition", "opacity", "position", "left", "top", "right", "bottom", "transform",
+      "whiteSpace", "overflowWrap", "wordBreak", "maxWidth", "maxHeight", "boxSizing", "lineHeight"];
+    for (const p of props) {
+      try { (dst.style as any)[p] = (src.style as any)[p]; } catch (e) { /* no-op */ }
     }
   }
 
@@ -929,7 +1173,7 @@ export default class CaptionProgram extends React.Component {
         let duration = getTimeout(this.state.captionTF, this.state.captionDuration[0], this.state.captionDuration[0],
             this.state.captionDuration[1], this.state.captionWaveRate, this.props.currentAudio,
             this.state.captionBPMMulti, this.props.timeToNextFrame);
-        const showText = this.showText(this.getPhrase(value), duration, this.state.captionOpacity);
+        const showText = this.showText(this.getPhrase(value), duration, this.state.captionOpacity, "cap");
         let delay = timestamp ? 0 : getTimeout(this.state.captionDelayTF, this.state.captionDelay[0], this.state.captionDelay[0],
             this.state.captionDelay[1], this.state.captionDelayWaveRate, this.props.currentAudio,
             this.state.captionDelayBPMMulti, this.props.timeToNextFrame);
@@ -990,7 +1234,7 @@ export default class CaptionProgram extends React.Component {
         let duration = getTimeout(this.state.captionTF, this.state.captionDuration[0], this.state.captionDuration[0],
             this.state.captionDuration[1], this.state.captionWaveRate, this.props.currentAudio,
             this.state.captionBPMMulti, this.props.timeToNextFrame);
-        const showText = this.showText(this.getPhrase(value), duration, this.state.captionOpacity);
+        const showText = this.showText(this.getPhrase(value), duration, this.state.captionOpacity, "bigcap");
         let delay = timestamp ? 0 : getTimeout(this.state.captionDelayTF, this.state.captionDelay[0], this.state.captionDelay[0],
             this.state.captionDelay[1], this.state.captionDelayWaveRate, this.props.currentAudio,
             this.state.captionDelayBPMMulti, this.props.timeToNextFrame);
@@ -1060,7 +1304,7 @@ export default class CaptionProgram extends React.Component {
             let duration = getTimeout(this.state.blinkTF, this.state.blinkDuration[0], this.state.blinkDuration[0],
                 this.state.blinkDuration[1], this.state.blinkWaveRate, this.props.currentAudio,
                 this.state.blinkBPMMulti, this.props.timeToNextFrame);
-            const showText = this.showText(word, duration, this.state.blinkOpacity);
+            const showText = this.showText(word, duration, this.state.blinkOpacity, "blink");
             if (j == length - 1 && (this.state.blinkDelayTF == TF.scene || this.state.blinkGroupDelayTF == TF.scene || timestamp)) {
               showText(() => nextCommand());
             } else if (this.state.blinkDelayTF == TF.scene) {
@@ -1169,7 +1413,7 @@ export default class CaptionProgram extends React.Component {
                 this.el.current.style.color = this.state.countColors.get(val);
               }
             }
-            const showText = this.showText(val.toString(), duration, this.state.countOpacity);
+            const showText = this.showText(val.toString(), duration, this.state.countOpacity, "count");
             if (j == length - 1 && (this.state.countDelayTF == TF.scene || this.state.countGroupDelayTF == TF.scene || timestamp)) {
               showText(() => nextCommand());
             } else if (this.state.countDelayTF == TF.scene) {

@@ -79,6 +79,7 @@ import PlaylistSelect from "../configGroups/PlaylistSelect";
 import PlaylistList from "./PlaylistList";
 import AudioEdit from "./AudioEdit";
 import { pickFiles, pickDirectory } from "../../services/filepicker";
+import { requestMediaImport } from "../../services/media-import-warning";
 import { syncPathExists } from "../../services/local-paths";
 import { getResolvedRewrite } from "../../services/optimize-library";
 import { parseAudioFromPath, parseAudioFromBuffer } from "../../services/audio-metadata";
@@ -1204,31 +1205,35 @@ class AudioLibrary extends React.Component {
         this.setState({openMenu: MO.urlImport, importURL: ""});
         break;
       case AF.audios:
-        (async () => {
-          let aResult = new Array<string>();
-          try {
-            if (e.shiftKey) {
-              const adResult = await pickDirectory();
-              if (adResult.canceled || !adResult.filePaths.length) return;
-              aResult = aResult.concat(adResult.filePaths);
-            } else {
-              const fileResult = await pickFiles({});
-              if (fileResult.canceled || !fileResult.filePaths.length) return;
-              aResult = fileResult.filePaths;
+        // Local audio imports run through the media optimizer, which is the
+        // reason for the RAM/optimization warning. URL imports are cached instead.
+        requestMediaImport(() => {
+          (async () => {
+            let aResult = new Array<string>();
+            try {
+              if (e.shiftKey) {
+                const adResult = await pickDirectory();
+                if (adResult.canceled || !adResult.filePaths.length) return;
+                aResult = aResult.concat(adResult.filePaths);
+              } else {
+                const fileResult = await pickFiles({});
+                if (fileResult.canceled || !fileResult.filePaths.length) return;
+                aResult = fileResult.filePaths;
+              }
+            } catch (err) {
+              console.error("[AudioLibrary] audio pick failed:", err);
+              this.props.systemMessage("Could not open the file picker. Try again or use URL import.");
+              return;
             }
-          } catch (err) {
-            console.error("[AudioLibrary] audio pick failed:", err);
-            this.props.systemMessage("Could not open the file picker. Try again or use URL import.");
-            return;
-          }
-          const pickedCount = aResult.length;
-          aResult = aResult.filter((r) => isAudio(r, true));
-          if (aResult.length < pickedCount) {
-            console.warn("[AudioLibrary] dropped", pickedCount - aResult.length, "picked file(s): not recognized as audio");
-          }
-          this.setState({loadingSources: true});
-          this.addAudioSources(aResult);
-        })();
+            const pickedCount = aResult.length;
+            aResult = aResult.filter((r) => isAudio(r, true));
+            if (aResult.length < pickedCount) {
+              console.warn("[AudioLibrary] dropped", pickedCount - aResult.length, "picked file(s): not recognized as audio");
+            }
+            this.setState({loadingSources: true});
+            this.addAudioSources(aResult);
+          })();
+        });
         break;
     }
   }

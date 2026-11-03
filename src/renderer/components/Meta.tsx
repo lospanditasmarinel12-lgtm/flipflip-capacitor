@@ -29,6 +29,7 @@ import VideoClipper from "./config/VideoClipper";
 import Player from './player/Player';
 import SceneDetail from './sceneDetail/SceneDetail';
 import Tutorial from "./Tutorial";
+import MediaImportWarningDialog from "./MediaImportWarningDialog";
 import AudioLibrary from "./library/AudioLibrary";
 import CaptionScriptor from "./sceneDetail/CaptionScriptor";
 import ScriptLibrary from "./library/ScriptLibrary";
@@ -663,6 +664,8 @@ export default class Meta extends React.Component {
                   onSkipAllTutorials={a(actions.skipTutorials)}
                 />
               )}
+
+              <MediaImportWarningDialog />
             </Box>
           </ErrorBoundary>
         </ThemeProvider>

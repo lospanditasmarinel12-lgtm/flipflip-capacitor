@@ -64,6 +64,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -208,6 +209,19 @@ public class FlipTranscoderPlugin extends Plugin {
         String s = name.substring(0, i);
         int j = s.lastIndexOf('/');
         return j < 0 ? s : s.substring(j + 1);
+    }
+
+    /** Matches an `sbs` token at a word boundary (case-insensitive). */
+    private static final Pattern SBS_TOKEN = Pattern.compile("(?i)(?:^|[^a-z0-9])sbs(?:[^a-z0-9]|$)");
+
+    /**
+     * Explicit side-by-side marker inserted into optimized output names so the
+     * SBS tag survives transcoding and stays unambiguous. Empty when the stem is
+     * not SBS or already carries the marker (avoids double insertion).
+     */
+    private String sbsMarker(String stem) {
+        if (stem.toLowerCase().contains("__sbs")) return "";
+        return SBS_TOKEN.matcher(stem).find() ? "__sbs" : "";
     }
 
     // MARK: - probe()
@@ -679,7 +693,7 @@ public class FlipTranscoderPlugin extends Plugin {
         // Always JPEG — matches the iOS output and the JS optimized-sibling resolver
         // (__sdr1080.jpg). WebP is skipped: WEBP_LOSSY is an enum (not inlined, so it
         // requires API 30+) and produced a NoSuchFieldError crash on Android 10.
-        String outRel = dirOf(rel) + stem(rel) + "__sdr1080.jpg";
+        String outRel = dirOf(rel) + stem(rel) + sbsMarker(stem(rel)) + "__sdr1080.jpg";
         File out = abs(outRel);
         boolean saved = false;
         try (FileOutputStream fos = new FileOutputStream(out)) {
@@ -793,7 +807,7 @@ public class FlipTranscoderPlugin extends Plugin {
             return new String[]{rel, "false"};
         }
 
-        String outRel = dirOf(rel) + stem(rel) + "__sdr1080.mp4";
+        String outRel = dirOf(rel) + stem(rel) + sbsMarker(stem(rel)) + "__sdr1080.mp4";
         File out = abs(outRel);
         Log.i("FlipTranscoder", "converting video " + rel + " (" + size + " bytes)");
         boolean ok = transcodeVideo(f.getAbsolutePath(), out.getAbsolutePath(),
@@ -1181,7 +1195,7 @@ public class FlipTranscoderPlugin extends Plugin {
 
     private boolean isOptimizedOutput(String rel) {
         String n = rel.toLowerCase();
-        return n.contains("__sdr1080.") || n.contains("__aac256.");
+        return n.contains("__sdr1080.") || n.contains("__aac256.") || n.contains("__sbs__");
     }
 
     /** Deletes optimized outputs that are structurally invalid (orphaned partial
@@ -1198,7 +1212,7 @@ public class FlipTranscoderPlugin extends Plugin {
             if (list == null) continue;
             for (File file : list) {
                 String name = file.getName().toLowerCase();
-                if (!name.contains("__sdr1080.") && !name.contains("__aac256.")) continue;
+                if (!name.contains("__sdr1080.") && !name.contains("__aac256.") && !name.contains("__sbs__")) continue;
                 if (!file.isFile()) continue;
                 String ext = extOf(file.getName());
                 boolean mediaContainer = ext.equals("mp4") || ext.equals("mov")

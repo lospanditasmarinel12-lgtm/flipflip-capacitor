@@ -22,7 +22,7 @@ import CoreMedia
  */
 class SampleHandler: RPBroadcastSampleHandler {
 
-    private let appGroupId = "group.com.flipflip.app"
+    private let appGroupId = "group.com.flipflipplus.app"
     private let meterFileName = "flipflip_meter.json"
     private let stateFileName = "flipflip_state.json"
     private let fftSize = 2048

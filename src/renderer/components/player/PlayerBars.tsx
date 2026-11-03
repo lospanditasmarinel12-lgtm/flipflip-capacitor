@@ -29,9 +29,11 @@ import {
   Accordion,
   AccordionDetails,
   AccordionSummary,
+  FormControlLabel,
   Grid,
   IconButton,
   Link,
+  Switch,
   Toolbar,
   Tooltip,
   Typography,
@@ -49,6 +51,7 @@ import PauseIcon from '@mui/icons-material/Pause';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SystemUpdateAltIcon from "@mui/icons-material/SystemUpdateAlt";
 import VibrationIcon from '@mui/icons-material/Vibration';
+import ViewInArIcon from '@mui/icons-material/ViewInAr';
 
 import {PT, ST} from "../../data/const";
 import {getCachePath, urlToPath} from "../../data/utils";
@@ -243,6 +246,8 @@ class PlayerBars extends React.Component {
     overlayVideos: Array<Array<HTMLVideoElement>>,
     persistAudio: boolean,
     persistText: boolean,
+    vrMode: boolean,
+    onToggleVR(): void,
     hapticDevices: Array<{ index: number; name: string }>,
     hapticActive: boolean,
     scene: Scene,
@@ -333,11 +338,17 @@ class PlayerBars extends React.Component {
           onMouseEnter={this.onMouseEnterAppBar.bind(this)}
           onMouseLeave={this.onMouseLeaveAppBar.bind(this)}
           onTouchStart={this.onTouchAppBarKeep.bind(this)}
-          sx={this.props.tutorial == PT.toolbar ? {
-            zIndex: 'calc(1300 + 1)',
-            borderWidth: 2,
-            borderColor: 'secondary.main',
-            borderStyle: 'solid',
+          sx={this.props.tutorial != null ? {
+            // While a tutorial is active the top bar is deliberately lifted
+            // above the modal (PT.toolbar). Keep it visible but inert on touch
+            // so taps can't accidentally fire Back/Play over the tutorial.
+            pointerEvents: 'none',
+            ...(this.props.tutorial == PT.toolbar ? {
+              zIndex: 'calc(1300 + 1)',
+              borderWidth: 2,
+              borderColor: 'secondary.main',
+              borderStyle: 'solid',
+            } : {}),
           } : undefined}>
           <HeaderBar ref={(el) => (this.refs as any).headerBar = el}>
             <HeaderCluster>
@@ -446,14 +457,19 @@ class PlayerBars extends React.Component {
             <DrawerStyled
               variant="permanent"
               hovered={this.props.tutorial == PT.sidebar || this.state.drawerHover}
-              sx={this.props.tutorial == PT.toolbar ? {
+              sx={(this.props.tutorial == PT.toolbar || this.props.tutorial == PT.sidebar) ? {
                 '& .MuiDrawer-paper': {
                   zIndex: 'calc(1300 + 1)',
+                  pointerEvents: 'none',
                   borderWidth: 2,
                   borderColor: 'secondary.main',
                   borderStyle: 'solid',
                 },
-              } : undefined}
+              } : (this.props.tutorial != null ? {
+                '& .MuiDrawer-paper': {
+                  pointerEvents: 'none',
+                },
+              } : undefined)}
               open={this.props.tutorial == PT.sidebar || this.state.drawerHover}
               onMouseEnter={this.onMouseEnterDrawer.bind(this)}
               onMouseLeave={this.onMouseLeaveDrawer.bind(this)}>
@@ -461,18 +477,6 @@ class PlayerBars extends React.Component {
                 <Typography variant="h4">
                   Settings
                 </Typography>
-                <IconButton
-                  aria-label="Close Settings"
-                  onClick={this.closeDrawer.bind(this)}
-                  size="small"
-                  sx={{
-                    position: 'absolute',
-                    right: 4,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                  }}>
-                  <CloseIcon />
-                </IconButton>
               </DrawerToolbar>
 
               {!this.props.scene.audioScene && this._showVideoControls && (
@@ -499,6 +503,30 @@ class PlayerBars extends React.Component {
 
               {!this.props.scene.audioScene && !this.props.scene.gridScene && (
                 <React.Fragment>
+                  <Accordion TransitionProps={{ unmountOnExit: true }}>
+                    <AccordionSummary
+                      expandIcon={<ExpandMoreIcon />}
+                    >
+                      <Typography>
+                        <ViewInArIcon fontSize="small" style={{ verticalAlign: 'middle', marginRight: 8 }} />
+                        VR (Side-By-Side)
+                      </Typography>
+                    </AccordionSummary>
+                    <AccordionDetails>
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={this.props.vrMode}
+                            color="secondary"
+                            onChange={() => this.props.onToggleVR()}/>
+                        }
+                        label="Enable VR mode"/>
+                      <Typography variant="caption" color="textSecondary" component="div">
+                        Splits the image into two eyes for VR headsets and locks the screen to landscape while active.
+                      </Typography>
+                    </AccordionDetails>
+                  </Accordion>
+
                   <Accordion TransitionProps={{ unmountOnExit: true }}>
                     <AccordionSummary
                       expandIcon={<ExpandMoreIcon />}
@@ -697,6 +725,22 @@ class PlayerBars extends React.Component {
                   </AccordionDetails>
                 </Accordion>
               )}
+
+              <Box sx={{
+                display: 'flex',
+                justifyContent: 'center',
+                padding: 1,
+                paddingBottom: 'calc(8px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))',
+              }}>
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  color="secondary"
+                  startIcon={<CloseIcon />}
+                  onClick={this.closeDrawer.bind(this)}>
+                  Close Settings
+                </Button>
+              </Box>
             </DrawerStyled>
           </React.Fragment>
         )}

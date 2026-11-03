@@ -298,6 +298,7 @@ interface GeneralSettingsI {
   hapticMotorIntensities: Record<string, number>;
   nativeAudioPlayback: boolean;
   mediaOptimizationEnabled: boolean;
+  mediaImportWarningEnabled: boolean;
 }
 
 interface TutorialsI {
@@ -658,6 +659,7 @@ export class GeneralSettings  implements GeneralSettingsI {
   hapticMotorIntensities = {} as Record<string, number>;
   nativeAudioPlayback = false;
   mediaOptimizationEnabled = true;
+  mediaImportWarningEnabled = true;
 }
 
 export class Tutorials implements TutorialsI {

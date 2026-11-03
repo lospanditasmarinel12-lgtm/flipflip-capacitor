@@ -15,6 +15,8 @@ import CrossFade from "./CrossFade";
 import ZoomMove from "./ZoomMove";
 import Slide from "./Slide";
 import StrobeImage from "./StrobeImage";
+import StereoView from "./StereoView";
+import {vrState} from "../../services/vr";
 
 export default class ImageView extends React.Component {
   readonly props: {
@@ -29,6 +31,7 @@ export default class ImageView extends React.Component {
     toggleStrobe?: boolean,
     pictureGrid?: boolean,
     removeChild?: boolean,
+    isOverlay?: boolean,
     className?: string,
     onLoaded?(): void,
     setSceneCopy?(children: React.ReactNode): void,
@@ -44,10 +47,14 @@ export default class ImageView extends React.Component {
   _timeouts: Array<Timeout>;
   _applyRAF: number = 0;
   _applyGen: number = 0;
+  _vrEnabled = false;
+  _vrUnsub: () => void = null;
 
   componentDidMount() {
     this._timeouts = new Array<Timeout>();
     this._applyGen = 0;
+    this._vrEnabled = vrState.enabled;
+    this._vrUnsub = vrState.subscribe(this.onVrChange);
     this._zeroGridCanvases();
     this._applyImage();
     // Measure the real container size now that the ref is mounted so the first
@@ -55,6 +62,19 @@ export default class ImageView extends React.Component {
     if (this.props.scene && this.props.scene.panning) {
       this.forceUpdate();
     }
+  }
+
+  onVrChange = () => {
+    this._vrEnabled = vrState.enabled;
+    this.forceUpdate();
+  };
+
+  _vrActive(): boolean {
+    return this._vrEnabled
+      && !this.props.pictureGrid
+      && !this.props.gridCoordinates
+      && !!this.props.image
+      && !(this.props.image instanceof HTMLIFrameElement);
   }
 
   _zeroGridCanvases() {
@@ -182,6 +202,7 @@ export default class ImageView extends React.Component {
 
   componentWillUnmount() {
     cancelAnimationFrame(this._applyRAF);
+    if (this._vrUnsub) { this._vrUnsub(); this._vrUnsub = null; }
     this.clearTimeouts();
     this._timeouts = null;
     this._releaseGridCanvases();
@@ -813,6 +834,7 @@ export default class ImageView extends React.Component {
           backgroundSize: 'contain',
           backgroundRepeat: 'no-repeat',
           position: 'absolute',
+          ...(this._vrActive() ? {visibility: 'hidden'} : {}),
         }}/>;
     let backgroundDiv =
       <animated.div
@@ -930,6 +952,9 @@ export default class ImageView extends React.Component {
           overflow: 'hidden',
         }}>
         {viewDiv}
+        {this._vrActive() && (
+          <StereoView image={this.props.image} isOverlay={this.props.isOverlay}/>
+        )}
       </animated.div>
 
     if (this.props.setSceneCopy) {

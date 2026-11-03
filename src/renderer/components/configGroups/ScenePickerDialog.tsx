@@ -18,6 +18,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import Scene from "../../data/Scene";
 import SceneGrid from "../../data/SceneGrid";
 import {areWeightsValid} from "../../data/utils";
+import {isCapacitor} from "../../services/platform";
 
 const StyledAppBar = styled(AppBar)({
   paddingTop: 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))',
@@ -78,7 +79,7 @@ class ScenePickerDialog extends React.Component {
                 },
               }}
               sx={{ minWidth: 160 }}
-              autoFocus/>
+              autoFocus={!isCapacitor()}/>
           </Toolbar>
         </StyledAppBar>
         <List disablePadding sx={{ flexGrow: 1, overflow: 'auto' }}>

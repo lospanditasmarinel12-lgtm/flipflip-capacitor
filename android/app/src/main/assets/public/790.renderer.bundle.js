@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkflipflip=self.webpackChunkflipflip||[]).push([[790],{5790(e,n,i){i.d(n,{ScreenOrientation:()=>t});const t=(0,i(6546).registerPlugin)("ScreenOrientation",{web:()=>i.e(660).then(i.bind(i,1660)).then(e=>new e.ScreenOrientationWeb)})}}]);

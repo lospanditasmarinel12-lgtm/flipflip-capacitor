@@ -1,17 +1,16 @@
 import * as React from "react";
-import DraggableBase, {DraggableData} from "react-draggable";
-const Draggable = DraggableBase as any;
 
 import {styled, Theme} from "@mui/material/styles";
 
 import {
-  AppBar, Button, Container, Fab, FormControlLabel, IconButton, Switch, TextField, Toolbar, Tooltip,
+  AppBar, Container, Fab, IconButton, Menu, MenuItem, TextField, Toolbar, Tooltip,
   Typography,
 } from "@mui/material";
 
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 
 import {SGT} from "../../data/const";
@@ -92,7 +91,7 @@ const Grid = styled('div')({
   height: '100%',
 });
 
-const GridCell = styled(Button)({
+const GridCell = styled('div')({
   height: '100%',
   width: '100%',
   display: 'flex',
@@ -100,6 +99,15 @@ const GridCell = styled(Button)({
   justifyContent: 'center',
   alignItems: 'center',
   flexDirection: 'column',
+  cursor: 'pointer',
+  userSelect: 'none',
+  WebkitUserSelect: 'none',
+  WebkitTouchCallout: 'none',
+  touchAction: 'manipulation',
+  overflow: 'hidden',
+  textAlign: 'center',
+  boxSizing: 'border-box',
+  border: '1px solid rgba(128, 128, 128, 0.4)',
 });
 
 const DeleteButton = styled(Fab)(({ theme }) => ({
@@ -134,7 +142,9 @@ class GridSetup extends React.Component {
     this.props.scene.grid[0].length ? this.props.scene.grid.length : 1) as number | string,
     width: (this.props.scene.grid && this.props.scene.grid.length > 0 &&
     this.props.scene.grid[0].length > 0 ? this.props.scene.grid[0].length : 1) as number | string,
-    dragging: false,
+    menuAnchor: null as any,
+    menuCell: null as Array<number>,
+    copyTarget: null as Array<number>,
   };
 
   readonly nameInputRef: React.RefObject<HTMLInputElement> = React.createRef();
@@ -328,53 +338,87 @@ class GridSetup extends React.Component {
                     if (cell.sceneCopy && cell.sceneCopy.length > 0) {
                       sceneCopy = this.props.allScenes.find((s) => s.id == this.props.scene.grid[cell.sceneCopy[0]][cell.sceneCopy[1]].sceneID);
                     }
+                    const isCopyTarget = this.state.copyTarget != null &&
+                      this.state.copyTarget[0] == rowIndex && this.state.copyTarget[1] == colIndex;
+                    let cellStyle: any = {};
+                    if (colors[rowIndex] != undefined && colors[rowIndex][colIndex] != undefined && colors[rowIndex][colIndex] != "") {
+                      cellStyle = {borderStyle: 'solid', borderWidth: 10, borderColor: colors[rowIndex][colIndex]};
+                    }
+                    if (isCopyTarget) {
+                      cellStyle = {...cellStyle, borderStyle: 'dashed', borderWidth: 3, borderColor: '#FFA500'};
+                    }
                     return (
-                      <Draggable
+                      <GridCell
                         key={colIndex}
-                        bounds='#app'
-                        position={{x:0,y:0}}
-                        onStop={this.onDragStop.bind(this, rowIndex, colIndex)}
-                        onDrag={this.onDrag.bind(this)}
-                      >
-                        <GridCell
-                          id={rowIndex + "-" + colIndex}
-                          style={(colors[rowIndex] == undefined || colors[rowIndex][colIndex] == undefined || colors[rowIndex][colIndex] == "") ? {} : {borderStyle: 'solid', borderWidth: 10, borderColor: colors[rowIndex][colIndex]}}
-                          variant="outlined">
-                          {scene ? scene.name : sceneCopy ? "*" + sceneCopy.name + "*" : ""}
-                          {sceneCopy && (
-                            <FormControlLabel
-                              control={
-                                <Switch size={"small"} checked={cell.mirror}/>
-                              }
-                              label="Mirror"/>
-                          )}
-                          <IconButton
-                            size="small"
-                            aria-label={"Add scene to " + (rowIndex + 1) + "-" + (colIndex + 1)}
-                            sx={{
-                              position: 'absolute',
-                              top: 2,
-                              right: 2,
-                              zIndex: 1,
-                              p: 0.5,
-                              color: 'rgba(255,255,255,0.9)',
-                              background: 'rgba(0,0,0,0.35)',
-                              opacity: scene ? 0.65 : 1,
-                              '&:hover': {opacity: 1},
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              this.setState({isEditing: [rowIndex, colIndex]});
-                            }}>
-                            <AddIcon fontSize="small"/>
-                          </IconButton>
-                        </GridCell>
-                      </Draggable>
+                        id={rowIndex + "-" + colIndex}
+                        role="button"
+                        tabIndex={0}
+                        style={cellStyle}
+                        onClick={this.onCellClick.bind(this, rowIndex, colIndex)}>
+                        {scene ? scene.name : sceneCopy ? "*" + sceneCopy.name + "*" : ""}
+                        {sceneCopy && (
+                          <Typography variant="caption" sx={{opacity: 0.7}}>
+                            {cell.mirror ? "(mirrored)" : "(copy)"}
+                          </Typography>
+                        )}
+                        <IconButton
+                          size="small"
+                          aria-label={"Cell options " + (rowIndex + 1) + "-" + (colIndex + 1)}
+                          sx={{
+                            position: 'absolute',
+                            top: 2,
+                            left: 2,
+                            zIndex: 1,
+                            p: 0.5,
+                            color: 'rgba(255,255,255,0.9)',
+                            background: 'rgba(0,0,0,0.35)',
+                            '&:hover': {opacity: 1},
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            this.onMenuOpen(e, rowIndex, colIndex);
+                          }}>
+                          <MoreVertIcon fontSize="small"/>
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          aria-label={"Add scene to " + (rowIndex + 1) + "-" + (colIndex + 1)}
+                          sx={{
+                            position: 'absolute',
+                            top: 2,
+                            right: 2,
+                            zIndex: 1,
+                            p: 0.5,
+                            color: 'rgba(255,255,255,0.9)',
+                            background: 'rgba(0,0,0,0.35)',
+                            opacity: scene ? 0.65 : 1,
+                            '&:hover': {opacity: 1},
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            this.setState({isEditing: [rowIndex, colIndex]});
+                          }}>
+                          <AddIcon fontSize="small"/>
+                        </IconButton>
+                      </GridCell>
                     );
                   })}
                 </React.Fragment>
               )}
             </Grid>
+            <Menu
+              anchorEl={this.state.menuAnchor}
+              open={this.state.menuAnchor != null && this.state.menuCell != null}
+              onClose={this.onMenuClose.bind(this)}>
+              <MenuItem onClick={this.onMenuChooseScene.bind(this)}>Choose Scene</MenuItem>
+              <MenuItem onClick={this.onMenuCopyFrom.bind(this)}>Copy from Cell…</MenuItem>
+              {this.state.menuCell != null && this.props.scene.grid[this.state.menuCell[0]][this.state.menuCell[1]].sceneCopy.length > 0 && (
+                <MenuItem onClick={this.onMenuToggleMirror.bind(this)}>
+                  {this.props.scene.grid[this.state.menuCell[0]][this.state.menuCell[1]].mirror ? "Disable Mirror" : "Enable Mirror"}
+                </MenuItem>
+              )}
+              <MenuItem onClick={this.onMenuClear.bind(this)}>Clear Cell</MenuItem>
+            </Menu>
             <ScenePickerDialog
               open={this.state.isEditing != null}
               allScenes={this.props.allScenes}
@@ -385,6 +429,23 @@ class GridSetup extends React.Component {
               onChange={this.onChooseScene.bind(this)}
               onClose={this.onCloseMenu.bind(this)}
               />
+            {this.state.copyTarget != null && (
+              <div style={{
+                position: 'fixed',
+                bottom: 'calc(16px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 4,
+                background: 'rgba(0,0,0,0.75)',
+                color: '#fff',
+                padding: '8px 16px',
+                borderRadius: 20,
+                pointerEvents: 'none',
+                whiteSpace: 'nowrap',
+              }}>
+                Tap a cell to copy from (tap the same cell to cancel)
+              </div>
+            )}
             <DeleteButton
               onClick={this.props.onDelete.bind(this, this.props.scene)}
               size="small">
@@ -548,50 +609,83 @@ class GridSetup extends React.Component {
     }
   }
 
-  onDrag() {
-    if (!this.state.dragging) {
-      this.setState({dragging: true});
+  onCellClick(rowIndex: number, colIndex: number) {
+    if (this.state.copyTarget != null) {
+      const target = this.state.copyTarget;
+      this.setState({copyTarget: null});
+      this.applyCopy(target, [rowIndex, colIndex]);
+      return;
     }
+    this.setState({isEditing: [rowIndex, colIndex]});
   }
 
-  onDragStop(rowIndex: number, colIndex: number, e: MouseEvent, position: DraggableData) {
-    if (this.state.dragging) {
-      this.onDragDrop(rowIndex, colIndex , e, position);
-    } else {
-      this.onClickCell(rowIndex, colIndex, e);
+  applyCopy(target: Array<number>, source: Array<number>) {
+    if (target[0] == source[0] && target[1] == source[1]) return;
+    const sourceCell = this.props.scene.grid[source[0]][source[1]];
+    if (sourceCell.sceneID == -1 && (!sourceCell.sceneCopy || sourceCell.sceneCopy.length == 0)) {
+      // Cannot copy from an empty cell.
+      return;
     }
-    this.setState({dragging: false});
-  }
-
-  onDragDrop(rowIndex: number, colIndex: number, e: any, position: DraggableData) {
-    if (!e.path || e.path.length == 0) return;
-
-    const newRowIndex = e.path[0].id.split("-")[0];
-    const newColIndex = e.path[0].id.split("-")[1];
-    if (rowIndex == newRowIndex && colIndex == newColIndex || this.props.scene.grid[rowIndex][colIndex].sceneID == -1) return;
-
     const newGrid = this.props.scene.grid;
-    newGrid[newRowIndex][newColIndex].sceneID = -1;
-    if (newGrid[rowIndex][colIndex].sceneCopy && newGrid[rowIndex][colIndex].sceneCopy.length > 0) {
-      newGrid[newRowIndex][newColIndex].sceneCopy = newGrid[rowIndex][colIndex].sceneCopy;
+    newGrid[target[0]][target[1]].sceneID = -1;
+    if (sourceCell.sceneCopy && sourceCell.sceneCopy.length > 0) {
+      newGrid[target[0]][target[1]].sceneCopy = Array.from(sourceCell.sceneCopy);
     } else {
-      newGrid[newRowIndex][newColIndex].sceneCopy = [rowIndex, colIndex];
+      newGrid[target[0]][target[1]].sceneCopy = [source[0], source[1]];
     }
+    newGrid[target[0]][target[1]].mirror = false;
     this.changeKey('grid', newGrid);
   }
 
-  onClickCell(rowIndex: number, colIndex: number, e: MouseEvent) {
-    if ((e.target as Element).className?.includes("MuiSwitch-input")) {
-      this.onToggleMirror(rowIndex, colIndex);
-    } else {
-      this.setState({isEditing: [rowIndex, colIndex]});
+  onMenuOpen(e: React.MouseEvent, rowIndex: number, colIndex: number) {
+    this.setState({menuAnchor: e.currentTarget, menuCell: [rowIndex, colIndex]});
+  }
+
+  onMenuClose() {
+    this.setState({menuAnchor: null, menuCell: null});
+  }
+
+  onMenuChooseScene() {
+    const cell = this.state.menuCell;
+    this.onMenuClose();
+    if (cell) this.setState({isEditing: [cell[0], cell[1]]});
+  }
+
+  onMenuCopyFrom() {
+    const cell = this.state.menuCell;
+    this.onMenuClose();
+    if (cell) this.setState({copyTarget: [cell[0], cell[1]]});
+  }
+
+  onMenuToggleMirror() {
+    const cell = this.state.menuCell;
+    this.onMenuClose();
+    if (cell) {
+      const newGrid = this.props.scene.grid;
+      newGrid[cell[0]][cell[1]].mirror = !newGrid[cell[0]][cell[1]].mirror;
+      this.changeKey('grid', newGrid);
     }
   }
 
-  onToggleMirror(rowIndex: number, colIndex: number) {
-    const newGrid = this.props.scene.grid;
-    newGrid[rowIndex][colIndex].mirror = !newGrid[rowIndex][colIndex].mirror;
-    this.changeKey('grid', newGrid);
+  onMenuClear() {
+    const cell = this.state.menuCell;
+    this.onMenuClose();
+    if (cell) {
+      const newGrid = this.props.scene.grid;
+      newGrid[cell[0]][cell[1]].sceneID = -1;
+      newGrid[cell[0]][cell[1]].sceneCopy = [];
+      newGrid[cell[0]][cell[1]].mirror = false;
+      // Clear any cells that were copies of the cleared cell.
+      for (const row of newGrid) {
+        for (const c of row) {
+          if (c.sceneCopy && c.sceneCopy[0] === cell[0] && c.sceneCopy[1] === cell[1]) {
+            c.sceneCopy = [];
+            c.mirror = false;
+          }
+        }
+      }
+      this.changeKey('grid', newGrid);
+    }
   }
 
   beginEditingName() {

@@ -1,5 +1,5 @@
 {
-	"appId": "com.flipflip.app",
+	"appId": "com.flipflipplus.app",
 	"appName": "FlipFlip",
 	"webDir": "dist",
 	"server": {
@@ -27,6 +27,7 @@
 		"CAPBrowserPlugin",
 		"DevicePlugin",
 		"FilesystemPlugin",
+		"ScreenOrientationPlugin",
 		"SharePlugin",
 		"SplashScreenPlugin",
 		"FilePickerPlugin",

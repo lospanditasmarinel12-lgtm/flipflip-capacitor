@@ -102,6 +102,21 @@ export default class MediaOptimizationCard extends React.Component<MediaOptimiza
               to new imports.
             </Typography>
           </Grid>
+          <Grid item xs={12}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={this.props.generalSettings.mediaImportWarningEnabled ?? true}
+                  onChange={(_, checked) => this.props.onUpdateSettings((s) => { s.mediaImportWarningEnabled = checked; })}
+                />
+              }
+              label="Show import warning before adding media"
+            />
+            <Typography variant="body2" color="textSecondary" component="div">
+              Briefly explains the mobile memory limits and the optimization choice the first time you add media
+              to the library. It can also be turned off from the warning itself.
+            </Typography>
+          </Grid>
           {isCapacitor() && (
             <Grid item xs={12}>
               <Button

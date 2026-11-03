@@ -314,12 +314,14 @@ class CaptionScriptor extends React.Component {
         this.state.codeMirrorOverwriteHack.fire();
         this.setState({captionScript: this.props.openScript, scriptChanged: false});
       } else {
-        wretch(this.props.openScript.url)
-          .get()
-          .text(data => {
+        this.loadScriptText(this.props.openScript.url)
+          .then((data: string) => {
             this.state.codeMirrorOverwriteHack.args = [data];
             this.state.codeMirrorOverwriteHack.fire();
             this.setState({captionScript: this.props.openScript, scriptChanged: false});
+          })
+          .catch((err: Error) => {
+            console.error("[CaptionScriptor] failed to load script", this.props.openScript.url, err);
           });
       }
     }
@@ -363,6 +365,19 @@ class CaptionScriptor extends React.Component {
     } else {
       this.onConfirmOpen();
     }
+  }
+
+  /**
+   * Reads a caption script's text from either a remote http(s) URL or a local
+   * sandbox-relative path. On Capacitor the WebView cannot fetch sandbox paths
+   * from the document origin, so local paths go through the Filesystem
+   * abstraction (Directory.Data) instead of wretch/fetch.
+   */
+  loadScriptText(url: string): Promise<string> {
+    if (url != null && /^https?:\/\//i.test(url)) {
+      return wretch(url).get().text();
+    }
+    return getFilesystem().readFileText(url);
   }
 
   onConfirmOpen() {
@@ -484,20 +499,14 @@ class CaptionScriptor extends React.Component {
 
     const script = deepClone(this.state.sceneScripts.find((s) => s.url == this.state.selectScript));
     this.onCloseDialog();
-    wretch(script.url)
-      .get()
-      .badRequest(error)
-      .unauthorized(error)
-      .forbidden(error)
-      .notFound(error)
-      .timeout(error)
-      .internalError(error)
-      .fetchError(error)
-      .error(503, error)
-      .text(data => {
+    this.loadScriptText(script.url)
+      .then((data: string) => {
         this.state.codeMirrorOverwriteHack.args = [data];
         this.state.codeMirrorOverwriteHack.fire();
         this.setState({captionScript: script, scriptChanged: false});
+      })
+      .catch((err: Error) => {
+        error(err);
       });
   }
 

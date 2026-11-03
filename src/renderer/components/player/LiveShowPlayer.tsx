@@ -15,6 +15,7 @@ import ChildCallbackHack from './ChildCallbackHack';
 import Audio from "../../data/Audio";
 import {isCapacitor} from '../../services/platform';
 import {getFilesystem} from '../../services/filesystem';
+import {isSbsMedia} from '../../services/media-naming';
 
 const PURGE_COOLDOWN_MS = 2000;
 const MAX_MIRROR = 50;
@@ -476,6 +477,10 @@ export default class LiveShowPlayer extends React.Component {
       return;
     }
 
+    // Stereo (side-by-side) detection from the file name; consumed by the VR
+    // StereoView so the renderer never re-parses URLs.
+    const isSbs = isSbsMedia(item.url);
+
     if (fileType == ST.nimja) {
       if (token !== this._loadToken) return;
       const iframe = document.createElement('iframe');
@@ -492,6 +497,7 @@ export default class LiveShowPlayer extends React.Component {
       const video = document.createElement('video');
       video.setAttribute("source", item.source);
       if (item.post) video.setAttribute("post", item.post);
+      video.setAttribute("data-sbs", isSbs ? "1" : "0");
       // Mobile: keep slideshow videos inline — without playsinline WebKit takes
       // over the screen and can trigger Picture-in-Picture mid-slideshow.
       video.playsInline = true;
@@ -578,6 +584,7 @@ export default class LiveShowPlayer extends React.Component {
     const img = new Image();
     img.setAttribute("source", item.source);
     if (item.post) img.setAttribute("post", item.post);
+    img.setAttribute("data-sbs", isSbs ? "1" : "0");
 
     const finish = () => {
       if (!this._isMounted) return;
@@ -783,6 +790,7 @@ export default class LiveShowPlayer extends React.Component {
             fitParent={this.props.gridView}
             hasStarted={this.props.hasStarted}
             removeChild
+            isOverlay={this.props.isOverlay}
             setVideo={this.props.setVideo}
           />
         )}

@@ -24,6 +24,7 @@ export default class CaptionProgramPlaylist extends React.Component {
     playNextScene(): void,
     jumpToHack?: ChildCallbackHack,
     persist?: boolean,
+    mirror?: boolean,
     advance?(): void,
     getCurrentTimestamp?(): number,
     onError?(e: string): void,
@@ -45,6 +46,7 @@ export default class CaptionProgramPlaylist extends React.Component {
         persist={this.props.persist}
         repeat={this.props.playlist.repeat}
         scale={this.props.scale}
+        mirror={this.props.mirror}
         singleTrack={this.state.playingScripts.length == 1}
         getTags={this.props.getTags}
         goBack={this.props.goBack}

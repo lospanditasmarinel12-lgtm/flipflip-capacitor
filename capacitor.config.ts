@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.flipflip.app',
+  appId: 'com.flipflipplus.app',
   appName: 'FlipFlip',
   webDir: 'dist',
   server: {

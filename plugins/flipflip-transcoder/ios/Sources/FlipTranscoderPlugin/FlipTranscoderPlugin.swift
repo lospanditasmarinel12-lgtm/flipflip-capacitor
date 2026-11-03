@@ -163,6 +163,20 @@ public class FlipTranscoderPlugin: CAPPlugin, CAPBridgedPlugin {
     url.deletingPathExtension().lastPathComponent
   }
 
+  /// Explicit side-by-side marker inserted into optimized output names so the
+  /// SBS tag survives transcoding and stays unambiguous. Empty when the stem is
+  /// not SBS or already carries the marker (avoids double insertion).
+  private func sbsMarker(_ stem: String) -> String {
+    let lower = stem.lowercased()
+    if lower.contains("__sbs") { return "" }
+    let pattern = "(?:^|[^a-z0-9])sbs(?:[^a-z0-9]|$)"
+    if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+      let range = NSRange(lower.startIndex..<lower.endIndex, in: lower)
+      if regex.firstMatch(in: lower, options: [], range: range) != nil { return "__sbs" }
+    }
+    return ""
+  }
+
   // MARK: - Image metadata
 
   private struct ImageInfo {
@@ -727,7 +741,7 @@ public class FlipTranscoderPlugin: CAPPlugin, CAPBridgedPlugin {
       // (otherwise every image hits a failing destination and falls back). Falls
       // back to JPEG when unavailable or when the encode does not land on disk.
       if FlipTranscoderPlugin.webpEncoderAvailable {
-        let outRel = dirOf(rel) + fileStem(url) + "__sdr1080.webp"
+        let outRel = dirOf(rel) + fileStem(url) + sbsMarker(fileStem(url)) + "__sdr1080.webp"
         let outURL = absURL(outRel)
         if let dest = CGImageDestinationCreateWithURL(outURL as CFURL, "public.webp" as CFString, 1, nil) {
           CGImageDestinationAddImage(dest, opaque, [
@@ -750,7 +764,7 @@ public class FlipTranscoderPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   private func convertImageToJPEG(opaque: CGImage, url: URL, rel: String, keepOriginal: Bool, abandoned: AbandonFlag) -> (String, Bool) {
-    let outRel = dirOf(rel) + fileStem(url) + "__sdr1080.jpg"
+    let outRel = dirOf(rel) + fileStem(url) + sbsMarker(fileStem(url)) + "__sdr1080.jpg"
     let outURL = absURL(outRel)
     guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
       noteFailure("cannot create JPEG destination for \(rel)")
@@ -779,7 +793,7 @@ public class FlipTranscoderPlugin: CAPPlugin, CAPBridgedPlugin {
       return
     }
 
-    let outRel = dirOf(rel) + fileStem(url) + "__sdr1080.mp4"
+    let outRel = dirOf(rel) + fileStem(url) + sbsMarker(fileStem(url)) + "__sdr1080.mp4"
     let outURL = absURL(outRel)
     try? FileManager.default.removeItem(at: outURL)
 
@@ -1290,7 +1304,7 @@ public class FlipTranscoderPlugin: CAPPlugin, CAPBridgedPlugin {
 
   private func isOptimizedOutput(_ rel: String) -> Bool {
     let n = rel.lowercased()
-    return n.contains("__sdr1080.") || n.contains("__aac256.")
+    return n.contains("__sdr1080.") || n.contains("__aac256.") || n.contains("__sbs__")
   }
 
   private func notifySweepProgress(current: Int, total: Int, name: String) {

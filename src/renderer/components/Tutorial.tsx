@@ -31,6 +31,7 @@ import SceneGrid from "../data/SceneGrid";
 import SceneGridCell from "../data/SceneGridCell";
 
 import {openExternal} from "../services/links";
+import {isCapacitor} from "../services/platform";
 
 class Tutorial extends React.Component {
   readonly props: {
@@ -247,20 +248,34 @@ class Tutorial extends React.Component {
                 can <b>click it</b> to do the following:
               </DialogContentText>
               <DialogContentText id="tutorial-description">
-                Click: <b>Tag this Source</b> (this only works for sources in your Library)
-                <br/>
-                Shift+Click: <b>Externally opens url/directory</b>
-                <br/>
-                Ctrl+Click: <b>Opens caching directory</b> (reveals local video files)
-                <br/>
-                Alt+Click: <b>Attempts to download media from the source</b> (BETA)
+                {isCapacitor() ? (
+                  <React.Fragment>
+                    Tap: <b>Tag this Source</b> (this only works for sources in your Library)
+                    <br/>
+                    Tap and hold: <b>Open the source options menu</b> (open URL / reveal files / download / delete)
+                  </React.Fragment>
+                ) : (
+                  <React.Fragment>
+                    Click: <b>Tag this Source</b> (this only works for sources in your Library)
+                    <br/>
+                    Shift+Click: <b>Externally opens url/directory</b>
+                    <br/>
+                    Ctrl+Click: <b>Opens caching directory</b> (reveals local video files)
+                    <br/>
+                    Alt+Click: <b>Attempts to download media from the source</b> (BETA)
+                  </React.Fragment>
+                )}
               </DialogContentText>
-              <hr/>
-              <DialogContentText id="tutorial-description">
-                Ctrl+Alt+Shift+Click: <b>Deletes this local source</b>
-                <br/>
-                &emsp;(WARNING: This will delete the file(s) from your system)
-              </DialogContentText>
+              {!isCapacitor() && (
+                <React.Fragment>
+                  <hr/>
+                  <DialogContentText id="tutorial-description">
+                    Ctrl+Alt+Shift+Click: <b>Deletes this local source</b>
+                    <br/>
+                    &emsp;(WARNING: This will delete the file(s) from your system)
+                  </DialogContentText>
+                </React.Fragment>
+              )}
             </DialogContent>
             <DialogActions>
               <Button onClick={this.onContinue.bind(this)} color="primary">
@@ -925,7 +940,7 @@ class Tutorial extends React.Component {
             <DialogTitle id="tutorial-title">Player</DialogTitle>
             <DialogContent>
               <DialogContentText id="tutorial-description">
-                While <b>Tagging a source</b> in your <b>Library</b>, the set of tags will appear when you hover near the bottom.
+                While <b>Tagging a source</b> in your <b>Library</b>, the set of tags will appear when you {isCapacitor() ? "tap" : "hover"} near the bottom.
               </DialogContentText>
               <DialogContentText id="tutorial-description">
                 <ArrowDownwardIcon/> <i>Since we're not tagging, <b>there's nothing there</b>.</i> <ArrowDownwardIcon/>
@@ -1687,10 +1702,10 @@ class Tutorial extends React.Component {
                 You can also <b>clone</b> your grid cells in <b>other grid cells</b>.
               </DialogContentText>
               <DialogContentText id="tutorial-description">
-                To clone a grid cell, add the scene, and then <b>drag-n-drop it</b> onto where you want it cloned.
+                To clone a grid cell, open its <b>⋮ menu</b> and choose <b>Copy from Cell…</b>, then <b>tap the cell you want to copy</b>.
               </DialogContentText>
               <DialogContentText id="tutorial-description">
-                Cloned cells will be <b>color coded</b> and will allow you to <b>toggle the mirror effect</b> (horizontal flip).
+                Cloned cells will be <b>color coded</b> and you can <b>toggle the mirror effect</b> (horizontal flip) from the same <b>⋮ menu</b>.
               </DialogContentText>
               <DialogContentText id="tutorial-description">
                 <i>We'll keep things as they are for this tutorial</i>.
@@ -1822,7 +1837,29 @@ class Tutorial extends React.Component {
       <Dialog
         maxWidth={maxWidth as any}
         open={!!this.props.tutorial}
-        slotProps={{container: {sx: {justifyContent: left ? 'flex-start' : right ? 'flex-end' : undefined, alignItems: top ? 'flex-start' : bottom ? 'flex-end' : undefined}}}}
+        slotProps={{
+          container: {sx: {
+            // Respect device safe areas (notch / home indicator) on every side,
+            // in addition to the base spacing, in portrait AND landscape.
+            pt: 'calc(16px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)))',
+            pb: 'calc(16px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))',
+            pl: 'calc(16px + var(--safe-area-inset-left, env(safe-area-inset-left, 0px)))',
+            pr: 'calc(16px + var(--safe-area-inset-right, env(safe-area-inset-right, 0px)))',
+            justifyContent: left ? 'flex-start' : right ? 'flex-end' : undefined,
+            alignItems: top ? 'flex-start' : bottom ? 'flex-end' : undefined,
+          }},
+          paper: {sx: {
+            // Clamp the dialog to the viewport on phones so corner-anchored
+            // steps never get clipped (body has overflow:hidden). Cap the height
+            // so long steps scroll instead of overflowing short / landscape
+            // screens.
+            maxWidth: {xs: 'calc(100vw - 32px)'},
+            m: {xs: 1, sm: 2},
+            maxHeight: 'calc(var(--app-height, 100vh) - 32px)',
+            display: 'flex',
+            flexDirection: 'column',
+          }},
+        }}
         aria-labelledby="tutorial-title"
         aria-describedby="tutorial-description">
         {dialogBody}
@@ -2022,6 +2059,8 @@ class Tutorial extends React.Component {
         }
         return;
       case "play":
+      case "libraryplay":
+      case "gridplay":
         switch (this.props.config.tutorials.player) {
           case PT.welcome:
             this.setTutorial(PT.toolbar);

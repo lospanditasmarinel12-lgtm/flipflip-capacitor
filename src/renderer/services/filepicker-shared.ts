@@ -49,6 +49,9 @@ const MIME_EXTENSIONS: Record<string, string> = {
   "audio/x-scpls": ".pls",
   "application/xspf+xml": ".xspf",
   "video/x-ms-asf": ".asx",
+  "text/plain": ".txt",
+  "text/markdown": ".txt",
+  "application/json": ".txt",
 };
 
 function extensionForMime(mime: string | undefined): string {

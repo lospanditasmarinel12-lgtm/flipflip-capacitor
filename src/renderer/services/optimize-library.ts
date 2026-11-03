@@ -250,7 +250,16 @@ function optimizedSiblingCandidates(path: string): string[] {
   const dot = path.lastIndexOf(".");
   if (dot <= 0) return [];
   const stem = path.substring(0, dot);
-  return [`${stem}__sdr1080.mp4`, `${stem}__aac256.m4a`, `${stem}__sdr1080.jpg`];
+  // Formats emitted by the native transcoder, plus the `__sbs` marker variant
+  // produced for side-by-side sources (see media-naming.ts).
+  const exts = ["__sdr1080.mp4", "__aac256.m4a", "__sdr1080.jpg", "__sdr1080.webp"];
+  const hasMarker = /(?:^|[^a-z0-9])__sbs(?:[^a-z0-9]|$)/i.test(stem);
+  const candidates: string[] = [];
+  for (const ext of exts) {
+    candidates.push(`${stem}${ext}`);
+    if (!hasMarker) candidates.push(`${stem}__sbs${ext}`);
+  }
+  return candidates;
 }
 
 /**

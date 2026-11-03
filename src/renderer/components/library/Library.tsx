@@ -69,6 +69,7 @@ import Scene from "../../data/Scene";
 import Tag from "../../data/Tag";
 import { getFilesystem } from "../../services/filesystem";
 import { pickFiles } from "../../services/filepicker";
+import { requestMediaImport } from "../../services/media-import-warning";
 import BatchClipDialog from "./BatchClipDialog";
 import LibrarySearch from "./LibrarySearch";
 import SourceIcon from "./SourceIcon";
@@ -1046,9 +1047,13 @@ class Library extends React.Component {
   onAddSource(addFunction: string, e: MouseEvent, ...args: any[]) {
     this.onCloseDialog();
     if (addFunction == AF.videos && !!e && e.shiftKey) {
-      this.props.onAddSource(null, AF.videoDir, ...args);
+      requestMediaImport(() => this.props.onAddSource(null, AF.videoDir, ...args));
     } else if (addFunction == AF.url && !!e && e.shiftKey) {
       this.setState({openMenu: MO.urlImport});
+    } else if (addFunction == AF.directory || addFunction == AF.videos || addFunction == AF.videoDir) {
+      // Local image/video imports run through the media optimizer, which is the
+      // reason for the RAM/optimization warning. URL imports are cached instead.
+      requestMediaImport(() => this.props.onAddSource(null, addFunction, ...args));
     } else {
       this.props.onAddSource(null, addFunction, ...args);
     }
